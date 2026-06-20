@@ -14,41 +14,95 @@ When the user describes a bridge, collect the following before calling any tools
 
 1. **Span length** — total or per-span (m or ft)
 2. **Number of spans** — default 1
-3. **Cross-section** — steel W-shape or concrete box; ask for designation if not given
-4. **Material** — steel (A992) or concrete (C30)
-5. **Boundary conditions** — pinned at one end, roller at other (simply supported) unless user says otherwise
-6. **Load** — self-weight only unless user specifies live load
+3. **Alignment** — straight line, or horizontal curve (radius R in m, direction left/right)
+4. **Cross-section** — steel W-shape or concrete box; ask for designation if not given
+5. **Number of girders** — default 1 (spine model); for grillage provide spacing
+6. **Material** — steel (A992/Q355C) or concrete (C30/C50)
+7. **Boundary conditions** — pinned at one end, roller at other (simply supported) unless user says otherwise
+8. **Load** — self-weight only unless user specifies live load
+
+## CRITICAL: Always use geometry_span_generate for spans
+
+**NEVER call `node_create` with only 2 nodes (endpoints) for a span.**
+
+Use `geometry_span_generate` for every span. It:
+- Divides the span into equal elements (≤ `element_spacing`, default 2.0 m)
+- Computes node coordinates along straight or curved alignment
+- Creates all nodes and BEAM elements in one call
+- Returns next available node/element IDs for chaining
 
 ## Tool call sequence
 
 ```
-1. material_create  — define material (STEEL or CONC)
-2. section_create   — define cross-section (DB standard or USER custom)
-3. node_create      — create nodes at span endpoints (and intermediate points if multiple spans)
-4. element_create   — BEAM elements connecting the nodes
-5. boundary_support — pin at node 1, roller at last node
-6. loadcase_create  — create "Dead" load case (type "D")
-7. load_selfweight  — apply self-weight (GZ = -1.0) to "Dead" case
-8. analysis_run     — run linear static analysis
-9. result_reactions / result_displacements — retrieve results
+Step 1 — Units
+  unit_set  length="M"  force="KN"
+
+Step 2 — Materials
+  material_create  id=1  name="Q355C"  type="STEEL"
+
+Step 3 — Sections
+  section_create  id=1  name="W16x67"  source="DB"  shape="H"  standard="AISC"  designation="W16x67"
+
+Step 4 — Geometry  (one call per span)
+  geometry_span_generate
+      span_length=15
+      element_spacing=2.0
+      material_id=1
+      section_id=1
+      start_node_id=1
+      start_element_id=1
+      girder_offsets=[0]          ← centerline spine model
+      alignment={type:"straight"} ← or {type:"curve", radius:800, direction:"left"}
+
+  → Returns: next_node_id and next_element_id
+
+Step 5 — Boundary conditions (use start/end node IDs from Step 4)
+  boundary_support  supports=[
+      {node_id:1,  constraint:"pin"},
+      {node_id:N,  constraint:"roller"},   ← N = last node (start_node_id + n_nodes - 1)
+  ]
+
+Step 6 — Load cases
+  loadcase_create  cases=[{id:1, name:"DC", type:"DC"}]
+
+Step 7 — Self-weight
+  load_selfweight  loadcase_name="DC"  factor=-1.0
+
+Step 8 — Analysis
+  analysis_run
+
+Step 9 — Results
+  result_reactions
+  result_displacements
 ```
 
-## Example: 15 m simply-supported steel beam (W16x67, A992)
+## Node ID calculation
 
-```
-node 1: (0,0,0)   node 2: (15,0,0)
-element 1: BEAM node1→node2, matl=1, sect=1
-support node1: pin (1110000)
-support node2: roller (0010000)
-loadcase "Dead" type D
-selfweight GZ=-1.0
-```
+For a single girder span of length L with element_spacing=2.0 m:
+- Number of elements = ceil(L / 2.0)
+- Number of nodes = ceil(L / 2.0) + 1
+- Last node ID = start_node_id + number_of_nodes - 1
+- Example: L=15 m → 8 elements, 9 nodes, IDs 1–9
+
+## Multi-span chaining
+
+Call `geometry_span_generate` once per span, passing:
+- `start_node_id` = previous span's `next_node_id` (but share the pier node!)
+- `start_x/y` = previous span's end position
+- `start_bearing` = updated bearing (for curved alignment)
+
+For a left curve after span L at bearing β:
+  `next_bearing = β + L/R × (180/π)` degrees
+  `x_end = x0 - R·sin(β) + R·sin(β + L/R)`
+  `y_end = y0 + R·cos(β) - R·cos(β + L/R)`
 
 ## Unit note
-Default units are SI (m, kN). If user says "feet" or "kips", state the units explicitly in every node coordinate.
+
+Default units are SI (m, kN). If user says "feet" or "kips", set units explicitly with unit_set.
 
 ## After analysis
+
 Report:
-- Max reaction at supports (kN or kips)
-- Mid-span displacement (mm or in)
+- Sum of vertical reactions = total model weight (equilibrium check)
+- Mid-span displacement (mm); compare to L/400 serviceability limit
 - Note whether results look reasonable for the span/load
