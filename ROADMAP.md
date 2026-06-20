@@ -8,6 +8,29 @@ This roadmap breaks down the development into 8 manageable phases, each building
 
 ---
 
+## 📊 Progress Snapshot (updated 2026-06-21)
+
+| Phase | Status | Notes |
+|-------|--------|-------|
+| **1. Foundation** | ✅ Done | server/config/exceptions/connection/tests all in place; 62 tests pass |
+| **2. MIDAS API Integration** | 🟡 ~70% | Core model/material/section/load funcs work (in server.py, not separate modules). Missing: Pint units, transactions, nodal loads, load combos, rebar |
+| **3. MCP Tools** | 🟡 ~65% | 18 tools live & working. Missing: model open/save, load combos, nodal load, analysis status/check, result export, validation tool, Pydantic infra |
+| **4. Skills** | 🟡 ~45% | 3 skills (bridge-modeling, steel-bridge-modeling, analysis-runner). Missing: load-generation, qa-validator, result-extractor, code-checker |
+| **5. Subagents** | ⬜ Not started | |
+| **6. QA/QC Workflows** | ⬜ Not started | validators/ dir is empty stub |
+| **7. Knowledge Base** | ⬜ Not started | knowledge/ dir is empty stub |
+| **8. Production Hardening** | ⬜ Not started | |
+
+**Legend**: ✅ done · 🟡 partial · ⬜ not started · `[~]` = partially done item
+
+**Key recent additions**: `geometry_span_generate` (straight + horizontal-curve node/element
+generation for spans), composite & angle sections, distributed beam loads, structure groups.
+
+**Immediate next steps**: (a) real-MIDAS test on the machine that has MIDAS installed;
+(b) load combinations + nodal loads + moving load (AASHTO HL-93); (c) load-generation skill.
+
+---
+
 ## Phase 1: Foundation (Week 1)
 
 ### Goals
@@ -29,34 +52,34 @@ This roadmap breaks down the development into 8 manageable phases, each building
 #### 1.2 Basic MCP Server
 - [x] Create `src/midas_mcp/server.py`
 - [x] Implement basic MCP server initialization
-- [ ] Add configuration management (`config.py`)
+- [x] Add configuration management (`config.py`)
 - [x] Set up logging with Loguru
-- [ ] Create basic exception classes
+- [x] Create basic exception classes
 
 #### 1.3 MIDAS Connection
-- [ ] Implement `midas/connection.py`
-- [ ] Test COM connection to MIDAS Civil NX
-- [ ] Add connection retry logic
-- [ ] Create connection health check
-- [ ] Test connection lifecycle (connect, disconnect, reconnect)
+- [x] Implement `midas/connection.py` (REST API, not COM — MIDAS Civil NX uses HTTP)
+- [x] Test connection to MIDAS Civil NX (via mock server + REST)
+- [x] Add connection retry logic
+- [x] Create connection health check
+- [x] Test connection lifecycle (connect, disconnect, reconnect)
 
 #### 1.4 Testing Infrastructure
-- [ ] Set up pytest configuration
-- [ ] Create test fixtures for MIDAS connection
-- [ ] Write connection tests
-- [ ] Configure code coverage
+- [x] Set up pytest configuration
+- [x] Create test fixtures for MIDAS connection
+- [x] Write connection tests
+- [x] Configure code coverage
 
 #### 1.5 Documentation
-- [ ] Complete README.md with setup instructions
+- [x] Complete README.md with setup instructions
 - [ ] Document MIDAS Civil NX requirements
 - [ ] Create troubleshooting guide for connection issues
 
 ### Testing Checklist
-- [ ] MCP server starts successfully
-- [ ] MIDAS connection established
-- [ ] Configuration loaded from .env
-- [ ] Logging working correctly
-- [ ] All tests passing
+- [x] MCP server starts successfully
+- [x] MIDAS connection established (mock; real MIDAS pending cross-machine test)
+- [x] Configuration loaded from .env
+- [x] Logging working correctly
+- [x] All tests passing (62 tests)
 
 ### Success Criteria
 - Can start MCP server
@@ -76,42 +99,48 @@ This roadmap breaks down the development into 8 manageable phases, each building
 - Add transaction support
 - Create model operations
 
+> **架构说明**: Phase 2 的功能没有拆成独立模块文件 (units.py/model.py/materials.py/
+> sections.py/loads.py)，而是**统一实现在 `server.py` 的工具函数里**，底层走
+> `connection.py` 发 MIDAS REST 请求。下面按"功能是否真正可用"勾选；模块化重构留待后续。
+
 ### Deliverables
 
 #### 2.1 Unit Management
-- [ ] Implement `midas/units.py` using Pint
-- [ ] Define standard unit systems (US, SI)
-- [ ] Create conversion functions
+- [~] Unit setting via `unit_set` tool (PUT /db/UNIT) — Pint 转换库未引入
+- [x] Define standard unit systems (SI m/kN, US ft/kip)
+- [ ] Create conversion functions (Pint)
 - [ ] Add unit validation
 - [ ] Test all common conversions
 
-#### 2.2 Model Operations
-- [ ] Implement `midas/model.py`
-  - [ ] Node creation/editing/deletion
-  - [ ] Element creation/editing/deletion
-  - [ ] Coordinate system management
-  - [ ] Boundary conditions
-- [ ] Add batch operations for efficiency
-- [ ] Implement error handling
+#### 2.2 Model Operations (implemented in server.py)
+- [~] Node/element operations
+  - [x] Node creation (batch)
+  - [x] Element creation (BEAM/TRUSS, batch)
+  - [x] Coordinate generation — straight + horizontal curve (`geometry_span_generate`)
+  - [x] Boundary conditions (pin/fix/roller/custom)
+  - [ ] Node/element editing & deletion tools (not yet exposed)
+- [x] Add batch operations for efficiency
+- [x] Implement error handling
 
-#### 2.3 Materials and Sections
-- [ ] Implement `midas/materials.py`
-  - [ ] Concrete materials
-  - [ ] Steel materials
+#### 2.3 Materials and Sections (implemented in server.py)
+- [~] Materials
+  - [x] Concrete materials (auto E/nu/unitw defaults)
+  - [x] Steel materials (auto E/nu/unitw defaults)
   - [ ] Rebar materials
-- [ ] Implement `midas/sections.py`
-  - [ ] Standard sections (AASHTO girders, W-shapes)
-  - [ ] Custom sections
-  - [ ] Composite sections
+- [x] Sections
+  - [x] Standard sections (DB: AISC W-shapes etc.)
+  - [x] Custom sections (USER: A/Iy/Iz)
+  - [x] Composite sections (steel plate girder + slab)
+  - [x] Angle sections (L-shape, cross-frame diagonals)
   - [ ] Section properties query
 
-#### 2.4 Load Management
-- [ ] Implement `midas/loads.py`
-  - [ ] Load cases
+#### 2.4 Load Management (implemented in server.py)
+- [~] Loads
+  - [x] Load cases (DC/DW/LL/TU/...)
   - [ ] Load combinations
   - [ ] Nodal loads
-  - [ ] Element loads
-  - [ ] Self-weight
+  - [x] Element loads (distributed, uniform/trapezoidal)
+  - [x] Self-weight (PUT /db/BODF)
 
 #### 2.5 Transaction Support
 - [ ] Implement `midas/transaction.py`
@@ -153,61 +182,64 @@ This roadmap breaks down the development into 8 manageable phases, each building
 ### Deliverables
 
 #### 3.1 Tool Infrastructure
-- [ ] Implement `tools/base.py` (base tool class)
-- [ ] Create `tools/registry.py` (tool registration)
-- [ ] Add input validation with Pydantic
-- [ ] Implement output formatting
+- [ ] Implement `tools/base.py` (base tool class) — tools defined inline in server.py instead
+- [ ] Create `tools/registry.py` — using @app.list_tools / @app.call_tool dispatch instead
+- [~] Input validation — JSON Schema (inputSchema), not Pydantic
+- [x] Implement output formatting (TextContent)
 
 #### 3.2 Model Tools
 - [ ] `model_create` - Create new model
 - [ ] `model_open` - Open existing model
 - [ ] `model_save` - Save model
-- [ ] `node_create_batch` - Create multiple nodes
-- [ ] `element_create_batch` - Create multiple elements
-- [ ] `boundary_define` - Define boundary conditions
+- [x] `node_create` - Create multiple nodes (batch)
+- [x] `element_create` - Create multiple elements (batch)
+- [x] `boundary_support` - Define boundary conditions
+- [x] `geometry_span_generate` - Generate span nodes+elements along straight/curved alignment ⭐ NEW
 
 #### 3.3 Material/Section Tools
-- [ ] `material_create` - Define material
+- [x] `material_create` - Define material
 - [ ] `material_get_standard` - Get standard material
-- [ ] `section_create` - Define section
+- [x] `section_create` - Define section (DB/USER)
+- [x] `section_create_composite` - Composite plate-girder section
+- [x] `section_create_angle` - L-angle section
 - [ ] `section_get_aashto` - Get AASHTO girder section
-- [ ] `section_assign` - Assign section to elements
+- [~] `section_assign` - assigned at element creation (no standalone tool)
 
 #### 3.4 Load Tools
-- [ ] `loadcase_create` - Create load case
+- [x] `loadcase_create` - Create load case
 - [ ] `loadcomb_create` - Create load combination
 - [ ] `load_apply_nodal` - Apply nodal load
-- [ ] `load_apply_element` - Apply element load
-- [ ] `load_apply_selfweight` - Apply self-weight
+- [x] `load_beam_distributed` - Apply element distributed load
+- [x] `load_selfweight` - Apply self-weight
 
 #### 3.5 Analysis Tools
-- [ ] `analysis_run` - Execute analysis
+- [x] `analysis_run` - Execute analysis
 - [ ] `analysis_check_model` - Pre-analysis model check
 - [ ] `analysis_get_status` - Get analysis status
 - [ ] `analysis_get_warnings` - Get warnings
 
 #### 3.6 Result Tools
-- [ ] `result_get_reactions` - Get support reactions
-- [ ] `result_get_forces` - Get element forces
-- [ ] `result_get_displacements` - Get node displacements
+- [x] `result_reactions` - Get support reactions
+- [x] `result_forces` - Get element forces
+- [x] `result_displacements` - Get node displacements
 - [ ] `result_export` - Export results to JSON/CSV
 
 #### 3.7 Utility Tools
-- [ ] `model_info` - Get model information
-- [ ] `unit_convert` - Convert between unit systems
+- [x] `model_info` - Get model information
+- [~] `unit_set` - Set unit system (convert tool not yet)
 - [ ] `validation_run` - Run validation checks
 
 #### 3.8 MCP Server Integration
-- [ ] Register all tools with MCP server
-- [ ] Add tool documentation
-- [ ] Implement tool discovery
-- [ ] Add error response formatting
+- [x] Register all tools with MCP server (18 tools)
+- [x] Add tool documentation (descriptions on every tool)
+- [x] Implement tool discovery (list_tools)
+- [x] Add error response formatting
 
 #### 3.9 Testing
-- [ ] Test each tool individually
+- [~] Test each tool individually (geometry + connection covered; not all 18 yet)
 - [ ] Test tool chaining
-- [ ] Test with Claude Code CLI
-- [ ] Error handling tests
+- [ ] Test with Claude Code CLI (pending real-MIDAS cross-machine test)
+- [~] Error handling tests (connection error paths covered)
 
 ### Testing Checklist
 - [ ] All tools discoverable by MCP
@@ -237,19 +269,19 @@ This roadmap breaks down the development into 8 manageable phases, each building
 ### Deliverables
 
 #### 4.1 Skills Infrastructure
-- [ ] Create `.claude/skills/` directory structure
+- [x] Create `.claude/skills/` directory structure
 - [ ] Document skill creation guidelines
 - [ ] Create skill templates
 
 #### 4.2 Bridge Modeling Skill
-**File**: `.claude/skills/bridge-modeling.md`
+**Files**: `.claude/skills/bridge-modeling.md`, `.claude/skills/steel-bridge-modeling.md`
 
 **Capabilities**:
-- [ ] Parse natural language bridge description
-- [ ] Create bridge geometry
-- [ ] Define materials and sections
-- [ ] Set up coordinate system
-- [ ] Apply boundary conditions
+- [x] Parse natural language bridge description
+- [x] Create bridge geometry (straight + horizontal curve, multi-girder grillage)
+- [x] Define materials and sections (incl. composite + angle)
+- [x] Set up coordinate system (alignment-based node generation)
+- [x] Apply boundary conditions
 
 **Test Cases**:
 - "Create a 3-span continuous bridge, 40m-50m-40m"
@@ -270,14 +302,14 @@ This roadmap breaks down the development into 8 manageable phases, each building
 - "Create Strength I load combination"
 
 #### 4.4 Analysis Runner Skill
-**File**: `.claude/skills/analysis-runner.md`
+**File**: `.claude/skills/analysis-runner.md` ✅ EXISTS
 
 **Capabilities**:
 - [ ] Pre-analysis model validation
-- [ ] Execute analysis
-- [ ] Monitor progress
-- [ ] Check for warnings/errors
-- [ ] Report completion status
+- [x] Execute analysis
+- [~] Monitor progress (status reported post-run)
+- [x] Check for warnings/errors
+- [x] Report completion status
 
 **Test Cases**:
 - "Run linear static analysis"
