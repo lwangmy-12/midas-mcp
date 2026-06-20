@@ -29,15 +29,19 @@ import copy
 class MockMidasDatabase:
     """In-memory database for mock MIDAS model."""
 
-    # Model data tables
+    # Model data tables (keys match real MIDAS /db/<TABLE> endpoints)
     NODE: Dict[str, Dict[str, float]] = field(default_factory=dict)
     ELEM: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     MATL: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     SECT: Dict[str, Dict[str, Any]] = field(default_factory=dict)
-    LOAD: Dict[str, Dict[str, Any]] = field(default_factory=dict)
-    LOADCASE: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    SPRI: Dict[str, Dict[str, Any]] = field(default_factory=dict)   # Supports
+    STLD: Dict[str, Dict[str, Any]] = field(default_factory=dict)   # Static load cases
+    SELF: Dict[str, Dict[str, Any]] = field(default_factory=dict)   # Self-weight
+    LOAD: Dict[str, Dict[str, Any]] = field(default_factory=dict)   # Nodal loads
     LOADCOMB: Dict[str, Dict[str, Any]] = field(default_factory=dict)
-    CONSTRAINT: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    UNIT: Dict[str, Dict[str, Any]] = field(default_factory=lambda: {
+        "1": {"LENGTH": "M", "FORCE": "KN", "HEAT": "CAL", "TEMPER": "C"}
+    })
 
     # Analysis state
     model_info: Dict[str, Any] = field(

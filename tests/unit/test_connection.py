@@ -222,6 +222,10 @@ class TestWithMockServer:
     """
 
     @pytest.fixture(scope="class")
+    def mock_midas_url(self):
+        return "http://localhost:5001"
+
+    @pytest.fixture(scope="class")
     def live_connection(self, mock_midas_url):
         """Create connection to running mock server."""
         conn = MidasConnection(

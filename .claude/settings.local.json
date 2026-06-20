@@ -1,12 +1,19 @@
 {
-  "enabledMcpjsonServers": [
-    "midas-civil"
-  ],
   "permissions": {
     "allow": [
-      "mcp__midas-civil__node_create"
+      "mcp__midas-civil__node_create",
+      "WebFetch(domain:midas-rnd.github.io)",
+      "WebFetch(domain:raw.githubusercontent.com)",
+      "WebFetch(domain:github.com)",
+      "Bash(pip show *)",
+      "Bash(pip install *)",
+      "Bash(python -c \"import midas_civil; import inspect, os; print\\(inspect.getfile\\(midas_civil\\)\\)\")",
+      "Bash(python -c \"import importlib.util, sys; spec = importlib.util.find_spec\\('midas_civil'\\); print\\(spec.origin\\)\")"
     ],
     "deny": [],
     "ask": []
-  }
+  },
+  "enabledMcpjsonServers": [
+    "midas-civil"
+  ]
 }
