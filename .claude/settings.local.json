@@ -1,13 +1,10 @@
 {
+  "enabledMcpjsonServers": [
+    "midas-civil"
+  ],
   "permissions": {
     "allow": [
-      "WebFetch(domain:midas-rnd.github.io)",
-      "Bash(Get-Content \"C:\\\\Users\\\\28427\\\\.claude\\\\projects\\\\D--001-CMU-MCP-MIDAS-midas-mcp\\\\354a6267-aa36-45ed-b34a-1ba6091f6f85.jsonl\")",
-      "Bash(Select-Object -Last 50)",
-      "Bash(Get-Item \"C:\\\\Users\\\\28427\\\\.claude\\\\projects\\\\D--001-CMU-MCP-MIDAS-midas-mcp\\\\*.jsonl\")",
-      "Bash(Sort-Object LastWriteTime -Descending)",
-      "Bash(Select-Object Name, Length, LastWriteTime)",
-      "PowerShell(Get-Content \"C:\\\\Users\\\\28427\\\\.claude\\\\projects\\\\D--001-CMU-MCP-MIDAS-midas-mcp\\\\50093638-ad95-47ed-998f-0d63d2fa41cf.jsonl\" -Tail 80 | ConvertFrom-Json | Where-Object { $_.type -eq \"assistant\" -or $_.type -eq \"user\" } | ForEach-Object { \"[$\\($_.type\\)] $\\($_.message.content | Out-String\\)\" } | Select-Object -Last 30)"
+      "mcp__midas-civil__node_create"
     ],
     "deny": [],
     "ask": []
