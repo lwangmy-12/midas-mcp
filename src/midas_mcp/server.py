@@ -12,6 +12,7 @@ Requires mock server running on port 5001 (for development without MIDAS):
 Real MIDAS API reference: https://github.com/MIDASIT-Co-Ltd/midas-civil-python
 """
 
+import math
 import os
 from typing import Any
 from dotenv import load_dotenv
@@ -127,6 +128,51 @@ async def list_tools() -> list[types.Tool]:
                     }
                 },
                 "required": ["elements"],
+            },
+        ),
+        types.Tool(
+            name="geometry_span_generate",
+            description=(
+                "Generate nodes and beam elements along a bridge span alignment — straight or horizontal curve. "
+                "This is the correct way to build a span: nodes are placed at equal spacing (≤ element_spacing) "
+                "along the arc, then BEAM elements connect consecutive nodes on each girder line. "
+                "For a curved bridge, provide alignment.type='curve', alignment.radius=R (m), and alignment.direction='left'|'right'. "
+                "For a multi-girder grillage, provide girder_offsets as lateral distances from the centerline (m, positive=left). "
+                "Returns next available node and element IDs."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "span_length":      {"type": "number",  "description": "Total arc length of the span (m)"},
+                    "element_spacing":  {"type": "number",  "description": "Maximum element length (m). Span is divided into equal segments ≤ this value. Default 2.0"},
+                    "material_id":      {"type": "integer", "description": "Material ID assigned to elements"},
+                    "section_id":       {"type": "integer", "description": "Section ID assigned to elements"},
+                    "start_node_id":    {"type": "integer", "description": "First node ID to use (default 1)"},
+                    "start_element_id": {"type": "integer", "description": "First element ID to use (default 1)"},
+                    "girder_offsets": {
+                        "type": "array",
+                        "items": {"type": "number"},
+                        "description": (
+                            "Lateral offsets from centerline (m) for each girder, positive=left of travel direction. "
+                            "E.g. [-8, 0, 8] for 3 girders at 8 m spacing. Default [0] (centerline spine model)."
+                        ),
+                    },
+                    "alignment": {
+                        "type": "object",
+                        "description": "Bridge horizontal alignment",
+                        "properties": {
+                            "type":          {"type": "string", "enum": ["straight", "curve"], "description": "Alignment type"},
+                            "radius":        {"type": "number", "description": "Curve radius (m), required for type='curve'"},
+                            "direction":     {"type": "string", "enum": ["left", "right"], "description": "Curve direction, default 'left'"},
+                            "start_x":       {"type": "number", "description": "Start X coordinate (m), default 0"},
+                            "start_y":       {"type": "number", "description": "Start Y coordinate (m), default 0"},
+                            "start_z":       {"type": "number", "description": "Start Z coordinate (elevation, m), default 0"},
+                            "start_bearing": {"type": "number", "description": "Initial bearing (degrees from +X axis counterclockwise), default 0"},
+                        },
+                        "required": ["type"],
+                    },
+                },
+                "required": ["span_length", "material_id", "section_id"],
             },
         ),
         # ---- Materials ----
@@ -400,6 +446,7 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[types.TextCont
             "unit_set":                lambda: _unit_set(conn, arguments),
             "node_create":             lambda: _node_create(conn, arguments),
             "element_create":          lambda: _element_create(conn, arguments),
+            "geometry_span_generate":  lambda: _geometry_span_generate(conn, arguments),
             "material_create":         lambda: _material_create(conn, arguments),
             "section_create":          lambda: _section_create(conn, arguments),
             "section_create_composite": lambda: _section_create_composite(conn, arguments),
@@ -495,6 +542,126 @@ async def _element_create(conn: MidasConnection, args: dict) -> list[types.TextC
     if len(elements) > 10:
         lines.append(f"  ... and {len(elements)-10} more")
     return [types.TextContent(type="text", text="\n".join(lines))]
+
+
+async def _geometry_span_generate(conn: MidasConnection, args: dict) -> list[types.TextContent]:
+    """Generate nodes + beam elements for one bridge span along a straight or curved alignment.
+
+    Horizontal curve formulas (left curve, initial bearing β):
+      center C = (x0 - R·sin β,  y0 + R·cos β)
+      at arc s (deflection α = s/R):
+        centerline: x = x0 - R·sin β + R·sin(β+α)
+                    y = y0 + R·cos β - R·cos(β+α)
+        girder at lateral offset d (positive=left/inner):
+          x = x0 - R·sin β + (R-d)·sin(β+α)
+          y = y0 + R·cos β - (R-d)·cos(β+α)
+    Right curve: α accumulates clockwise, bearing decreases.
+    """
+    span_length     = args["span_length"]
+    max_spacing     = args.get("element_spacing", 2.0)
+    material_id     = args["material_id"]
+    section_id      = args["section_id"]
+    start_node_id   = args.get("start_node_id", 1)
+    start_elem_id   = args.get("start_element_id", 1)
+    girder_offsets  = args.get("girder_offsets", [0.0])
+    alignment       = args.get("alignment", {"type": "straight"})
+
+    # Divide span into equal segments no longer than max_spacing
+    n_elem_per_girder = math.ceil(span_length / max_spacing)
+    actual_spacing    = span_length / n_elem_per_girder
+    arc_positions     = [i * actual_spacing for i in range(n_elem_per_girder + 1)]
+
+    align_type  = alignment.get("type", "straight")
+    x0          = alignment.get("start_x", 0.0)
+    y0          = alignment.get("start_y", 0.0)
+    z0          = alignment.get("start_z", 0.0)
+    beta        = math.radians(alignment.get("start_bearing", 0.0))  # initial bearing in rad
+
+    def point_at(s: float, d: float) -> tuple[float, float, float]:
+        """Compute (X, Y, Z) at arc length s with lateral offset d (positive = left)."""
+        if align_type == "straight":
+            cx = x0 + s * math.cos(beta)
+            cy = y0 + s * math.sin(beta)
+            # left normal: (-sin β, cos β)
+            return (
+                round(cx - d * math.sin(beta), 6),
+                round(cy + d * math.cos(beta), 6),
+                z0,
+            )
+        else:
+            R   = alignment["radius"]
+            direction = alignment.get("direction", "left")
+            alpha = s / R  # deflection angle
+
+            if direction == "left":
+                # bearing increases by alpha
+                bearing_at_s = beta + alpha
+                eff_R = R - d  # inner girder (d>0) on tighter radius
+                px = x0 - R * math.sin(beta) + eff_R * math.sin(bearing_at_s)
+                py = y0 + R * math.cos(beta) - eff_R * math.cos(bearing_at_s)
+            else:
+                # right curve: bearing decreases by alpha
+                bearing_at_s = beta - alpha
+                eff_R = R + d  # positive d = left = outer for right curve → larger radius
+                px = x0 + R * math.sin(beta) - eff_R * math.sin(bearing_at_s)
+                py = y0 - R * math.cos(beta) + eff_R * math.cos(bearing_at_s)
+
+            return (round(px, 6), round(py, 6), z0)
+
+    # Build node list: iterate girders × arc positions
+    all_nodes: list[dict] = []
+    node_map: list[list[int]] = []  # [girder_idx][pos_idx] = node_id
+    nid = start_node_id
+
+    for d in girder_offsets:
+        girder_nodes: list[int] = []
+        for s in arc_positions:
+            x, y, z = point_at(s, d)
+            all_nodes.append({"id": nid, "x": x, "y": y, "z": z})
+            girder_nodes.append(nid)
+            nid += 1
+        node_map.append(girder_nodes)
+
+    # Build element list: connect consecutive nodes along each girder
+    all_elements: list[dict] = []
+    eid = start_elem_id
+    for girder_nodes in node_map:
+        for i in range(len(girder_nodes) - 1):
+            all_elements.append({
+                "id":       eid,
+                "type":     "BEAM",
+                "node_i":   girder_nodes[i],
+                "node_j":   girder_nodes[i + 1],
+                "material": material_id,
+                "section":  section_id,
+            })
+            eid += 1
+
+    # Push to MIDAS
+    await _node_create(conn, {"nodes": all_nodes})
+    await _element_create(conn, {"elements": all_elements})
+
+    n_girders   = len(girder_offsets)
+    n_nodes     = len(all_nodes)
+    n_elems     = len(all_elements)
+    next_node   = start_node_id + n_nodes
+    next_elem   = start_elem_id + n_elems
+
+    summary = [
+        f"Span geometry generated:",
+        f"  Alignment:        {align_type}" + (
+            f" (R={alignment.get('radius')} m, {alignment.get('direction','left')} curve)"
+            if align_type == "curve" else ""
+        ),
+        f"  Span length:      {span_length} m",
+        f"  Element spacing:  {actual_spacing:.4f} m  ({n_elem_per_girder} elements/girder)",
+        f"  Girders:          {n_girders}  offsets={girder_offsets}",
+        f"  Nodes created:    {n_nodes}  (IDs {start_node_id}–{next_node-1})",
+        f"  Elements created: {n_elems}  (IDs {start_elem_id}–{next_elem-1})",
+        f"  Next node ID:     {next_node}",
+        f"  Next element ID:  {next_elem}",
+    ]
+    return [types.TextContent(type="text", text="\n".join(summary))]
 
 
 async def _material_create(conn: MidasConnection, args: dict) -> list[types.TextContent]:
