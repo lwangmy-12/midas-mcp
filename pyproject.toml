@@ -1,0 +1,163 @@
+[tool.poetry]
+name = "midas-mcp"
+version = "0.1.0"
+description = "Production-quality AI assistant for MIDAS Civil NX bridge engineering"
+authors = ["Bridge Engineering Team <engineering@example.com>"]
+license = "MIT"
+readme = "README.md"
+homepage = "https://github.com/your-org/midas-mcp"
+repository = "https://github.com/your-org/midas-mcp"
+documentation = "https://midas-mcp.readthedocs.io"
+keywords = ["midas", "bridge", "engineering", "ai", "mcp", "aashto"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "Topic :: Scientific/Engineering",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3.12",
+]
+
+[tool.poetry.dependencies]
+python = "^3.12"
+mcp = ">=0.9.0"
+requests = ">=2.31"
+httpx = ">=0.25"
+pydantic = ">=2.0"
+pydantic-settings = ">=2.0"
+pint = ">=0.23"
+numpy = ">=1.26"
+pandas = ">=2.1"
+loguru = ">=0.7"
+python-dotenv = ">=1.0"
+pyyaml = ">=6.0"
+typing-extensions = ">=4.8"
+
+[tool.poetry.group.dev.dependencies]
+pytest = ">=7.4"
+pytest-cov = ">=4.1"
+pytest-mock = ">=3.12"
+pytest-asyncio = ">=0.21"
+pytest-timeout = ">=2.2"
+flask = ">=3.0"
+pytest-flask = ">=1.3"
+black = ">=23.12"
+ruff = ">=0.1"
+mypy = ">=1.7"
+pre-commit = ">=3.5"
+types-PyYAML = ">=6.0"
+pandas-stubs = ">=2.1"
+faker = ">=20.0"
+hypothesis = ">=6.92"
+
+[tool.poetry.group.docs.dependencies]
+mkdocs = ">=1.5"
+mkdocs-material = ">=9.5"
+
+[tool.poetry.scripts]
+midas-mcp = "midas_mcp.server:main"
+
+[build-system]
+requires = ["poetry-core"]
+build-backend = "poetry.core.masonry.api"
+
+[tool.black]
+line-length = 100
+target-version = ['py312']
+include = '\.pyi?$'
+extend-exclude = '''
+/(
+  # directories
+  \.eggs
+  | \.git
+  | \.hg
+  | \.mypy_cache
+  | \.tox
+  | \.venv
+  | build
+  | dist
+)/
+'''
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+select = [
+    "E",   # pycodestyle errors
+    "W",   # pycodestyle warnings
+    "F",   # pyflakes
+    "I",   # isort
+    "N",   # pep8-naming
+    "UP",  # pyupgrade
+    "B",   # flake8-bugbear
+    "C4",  # flake8-comprehensions
+    "SIM", # flake8-simplify
+]
+ignore = [
+    "E501",  # line too long (handled by black)
+]
+
+[tool.ruff.per-file-ignores]
+"__init__.py" = ["F401"]  # unused imports in __init__.py
+"tests/**/*.py" = ["S101"]  # use of assert in tests
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+check_untyped_defs = true
+no_implicit_optional = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+warn_no_return = true
+warn_unreachable = true
+strict_equality = true
+
+[[tool.mypy.overrides]]
+module = [
+    "flask.*",
+]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+addopts = [
+    "--cov=src/midas_mcp",
+    "--cov-report=html",
+    "--cov-report=term",
+    "--strict-markers",
+    "-v",
+]
+markers = [
+    "unit: Unit tests",
+    "integration: Integration tests requiring MIDAS",
+    "slow: Slow running tests",
+    "engineering: Engineering validation tests",
+]
+filterwarnings = [
+    "error",
+    "ignore::DeprecationWarning",
+]
+
+[tool.coverage.run]
+source = ["src/midas_mcp"]
+omit = [
+    "*/tests/*",
+    "*/__init__.py",
+]
+
+[tool.coverage.report]
+exclude_lines = [
+    "pragma: no cover",
+    "def __repr__",
+    "raise AssertionError",
+    "raise NotImplementedError",
+    "if __name__ == .__main__.:",
+    "if TYPE_CHECKING:",
+    "@abstractmethod",
+]

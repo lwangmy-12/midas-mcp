@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "midas-civil": {
+      "command": "D:\\001 CMU\\MCP\\MIDAS\\midas mcp\\.venv\\Scripts\\python.exe",
+      "args": ["-m", "midas_mcp.server"],
+      "cwd": "D:\\001 CMU\\MCP\\MIDAS\\midas mcp",
+      "env": {
+        "PYTHONPATH": "D:\\001 CMU\\MCP\\MIDAS\\midas mcp\\src",
+        "MIDAS_BASE_URL": "http://localhost:5001",
+        "MIDAS_API_KEY": "mock-dev-key",
+        "MIDAS_MOCK_MODE": "true"
+      }
+    }
+  }
+}
