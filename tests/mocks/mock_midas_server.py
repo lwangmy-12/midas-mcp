@@ -25,6 +25,16 @@ from dataclasses import dataclass, field
 import copy
 
 
+# Map hyphenated URL table names (post-.upper()) to Python attribute names
+_TABLE_ALIAS: Dict[str, str] = {
+    "LCOM-GEN":     "LCOM_GEN",
+    "LCOM-STEEL":   "LCOM_GEN",
+    "LCOM-STLCOMP": "LCOM_GEN",
+    "LCOM-CONC":    "LCOM_GEN",
+    "LCOM-SRC":     "LCOM_GEN",
+}
+
+
 @dataclass
 class MockMidasDatabase:
     """In-memory database for mock MIDAS model."""
@@ -34,11 +44,16 @@ class MockMidasDatabase:
     ELEM: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     MATL: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     SECT: Dict[str, Dict[str, Any]] = field(default_factory=dict)
-    CONS: Dict[str, Dict[str, Any]] = field(default_factory=dict)   # Supports (/db/cons)
-    STLD: Dict[str, Dict[str, Any]] = field(default_factory=dict)   # Static load cases
-    SELF: Dict[str, Dict[str, Any]] = field(default_factory=dict)   # Self-weight
-    LOAD: Dict[str, Dict[str, Any]] = field(default_factory=dict)   # Nodal loads
-    LOADCOMB: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    CONS: Dict[str, Dict[str, Any]] = field(default_factory=dict)        # Supports    → /db/cons
+    STLD: Dict[str, Dict[str, Any]] = field(default_factory=dict)        # Load cases  → /db/STLD
+    BODF: Dict[str, Dict[str, Any]] = field(default_factory=dict)        # Self-weight → /db/BODF
+    BMLD: Dict[str, Dict[str, Any]] = field(default_factory=dict)        # Beam loads  → /db/bmld
+    CNLD: Dict[str, Dict[str, Any]] = field(default_factory=dict)        # Nodal loads → /db/CNLD
+    GRUP: Dict[str, Dict[str, Any]] = field(default_factory=dict)        # Struct groups → /db/GRUP
+    LCOM_GEN: Dict[str, Dict[str, Any]] = field(default_factory=dict)    # Load combos (general)
+    MVCD: Dict[str, Dict[str, Any]] = field(default_factory=dict)        # Moving load code
+    LLAN: Dict[str, Dict[str, Any]] = field(default_factory=dict)        # Traffic lanes
+    MVHL: Dict[str, Dict[str, Any]] = field(default_factory=dict)        # Vehicles
     UNIT: Dict[str, Dict[str, Any]] = field(default_factory=lambda: {
         "1": {"LENGTH": "M", "FORCE": "KN", "HEAT": "CAL", "TEMPER": "C"}
     })
@@ -60,12 +75,14 @@ class MockMidasDatabase:
         self.__init__()
 
     def get_table(self, table_name: str) -> Dict[str, Any]:
-        """Get table data by name."""
-        return getattr(self, table_name, {})
+        """Get table data by name (handles hyphenated load-combo names)."""
+        attr = _TABLE_ALIAS.get(table_name, table_name)
+        return getattr(self, attr, {})
 
     def set_table(self, table_name: str, data: Dict[str, Any]) -> None:
-        """Set table data."""
-        setattr(self, table_name, data)
+        """Set table data (handles hyphenated load-combo names)."""
+        attr = _TABLE_ALIAS.get(table_name, table_name)
+        setattr(self, attr, data)
 
 
 def create_mock_app() -> Flask:

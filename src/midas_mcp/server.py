@@ -48,11 +48,28 @@ def get_connection() -> MidasConnection:
 @app.list_tools()
 async def list_tools() -> list[types.Tool]:
     return [
+        # ---- Model / Project ----
         types.Tool(
             name="model_info",
             description="Get current MIDAS model info: name, units, node/element counts.",
             inputSchema={"type": "object", "properties": {}},
         ),
+        types.Tool(
+            name="unit_set",
+            description=(
+                "Set the unit system for the MIDAS model. "
+                "Call before creating any geometry. Common combos: SI (m/kN), US (ft/kip)."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "length": {"type": "string", "enum": ["M", "CM", "MM", "FT", "IN"], "description": "Length unit"},
+                    "force":  {"type": "string", "enum": ["KN", "N", "KGF", "TONF", "LBF", "KIPS"], "description": "Force unit"},
+                },
+                "required": ["length", "force"],
+            },
+        ),
+        # ---- Geometry ----
         types.Tool(
             name="node_create",
             description=(
@@ -84,8 +101,9 @@ async def list_tools() -> list[types.Tool]:
         types.Tool(
             name="element_create",
             description=(
-                "Create beam/truss/frame elements connecting existing nodes. "
-                "Requires node IDs (must already exist), material ID, and section ID."
+                "Create beam or truss elements connecting existing nodes. "
+                "BEAM for composite girders and cross-frame chords; TRUSS for cross-frame diagonals (angle sections). "
+                "Requires node IDs, material ID, and section ID."
             ),
             inputSchema={
                 "type": "object",
@@ -96,7 +114,7 @@ async def list_tools() -> list[types.Tool]:
                             "type": "object",
                             "properties": {
                                 "id":       {"type": "integer", "description": "Unique element ID"},
-                                "type":     {"type": "string",  "enum": ["BEAM", "TRUSS", "TENDON"], "description": "Element type"},
+                                "type":     {"type": "string",  "enum": ["BEAM", "TRUSS"], "description": "Element type"},
                                 "node_i":   {"type": "integer", "description": "Start node ID"},
                                 "node_j":   {"type": "integer", "description": "End node ID"},
                                 "material": {"type": "integer", "description": "Material ID"},
@@ -111,31 +129,35 @@ async def list_tools() -> list[types.Tool]:
                 "required": ["elements"],
             },
         ),
+        # ---- Materials ----
         types.Tool(
             name="material_create",
             description=(
-                "Define a material in the MIDAS model. "
-                "Supports steel and concrete with standard or custom properties."
+                "Define a material. For STEEL provide E (MPa) and unit_weight (kN/m³). "
+                "For CONC provide E and Poisson's ratio. "
+                "Common values: Q355C → E=206000 MPa, unitw=78.5 kN/m³; C50 → E=34500 MPa, nu=0.2, unitw=25 kN/m³."
             ),
             inputSchema={
                 "type": "object",
                 "properties": {
                     "id":       {"type": "integer", "description": "Material ID"},
-                    "name":     {"type": "string",  "description": "Material name (e.g. 'A992', 'f\'c=4000psi')"},
+                    "name":     {"type": "string",  "description": "Material name, e.g. 'Q355C', 'C50'"},
                     "type":     {"type": "string",  "enum": ["STEEL", "CONC", "USER"], "description": "Material type"},
-                    "standard": {"type": "string",  "description": "Standard code (e.g. 'ASTM(S)', 'ASTM(RC)')"},
-                    "grade":    {"type": "string",  "description": "Grade designation (e.g. 'A992', 'A36')"},
-                    "E":        {"type": "number",  "description": "Elastic modulus (override, optional)"},
-                    "nu":       {"type": "number",  "description": "Poisson's ratio (override, optional)"},
+                    "E":        {"type": "number",  "description": "Elastic modulus (MPa if SI)"},
+                    "nu":       {"type": "number",  "description": "Poisson's ratio, default 0.3 steel / 0.2 concrete"},
+                    "unitw":    {"type": "number",  "description": "Unit weight (kN/m³), default 78.5 steel / 25 concrete"},
+                    "standard": {"type": "string",  "description": "Standard code (optional, e.g. 'GB(S)', 'ASTM(S)')"},
+                    "grade":    {"type": "string",  "description": "Grade designation (optional, for DB lookup)"},
                 },
                 "required": ["id", "name", "type"],
             },
         ),
+        # ---- Sections ----
         types.Tool(
             name="section_create",
             description=(
-                "Define a cross-section from a standard database (AISC, AASHTO) or with custom dimensions. "
-                "For standard shapes: provide shape and designation. For custom: provide section properties."
+                "Define a cross-section from standard DB (AISC W-shapes, etc.) or with custom properties. "
+                "DB mode: provide shape + standard + designation. USER mode: provide A, Iy, Iz directly."
             ),
             inputSchema={
                 "type": "object",
@@ -143,101 +165,22 @@ async def list_tools() -> list[types.Tool]:
                     "id":          {"type": "integer", "description": "Section ID"},
                     "name":        {"type": "string",  "description": "Section name"},
                     "source":      {"type": "string",  "enum": ["DB", "USER"], "description": "'DB' for standard library, 'USER' for custom"},
-                    "shape":       {"type": "string",  "description": "Shape code: 'H' (W-shape), 'B' (box), 'T' (tube) etc. (DB mode)"},
-                    "standard":    {"type": "string",  "description": "Standard: 'AISC', 'AASHTO' (DB mode)"},
-                    "designation": {"type": "string",  "description": "Section designation: 'W16x67', 'W8x35' (DB mode)"},
-                    "A":   {"type": "number", "description": "Area (USER mode)"},
-                    "Iy":  {"type": "number", "description": "Moment of inertia about y-axis (USER mode)"},
-                    "Iz":  {"type": "number", "description": "Moment of inertia about z-axis (USER mode)"},
+                    "shape":       {"type": "string",  "description": "Shape code: 'H' (W-shape), 'B' (box) — DB mode"},
+                    "standard":    {"type": "string",  "description": "Standard: 'AISC', 'AASHTO' — DB mode"},
+                    "designation": {"type": "string",  "description": "Section designation: 'W16x67' — DB mode"},
+                    "A":           {"type": "number",  "description": "Area (USER mode)"},
+                    "Iy":          {"type": "number",  "description": "Moment of inertia about y (USER mode)"},
+                    "Iz":          {"type": "number",  "description": "Moment of inertia about z (USER mode)"},
                 },
                 "required": ["id", "name", "source"],
             },
         ),
         types.Tool(
-            name="boundary_support",
-            description=(
-                "Assign supports (boundary conditions) to nodes. "
-                "Use 'pin' (fix translation), 'fix' (all 6 DOF), 'roller' (vertical only), "
-                "or a 7-char string like '1111000' (Dx Dy Dz Rx Ry Rz Rw)."
-            ),
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "supports": {
-                        "type": "array",
-                        "items": {
-                            "type": "object",
-                            "properties": {
-                                "node_id":    {"type": "integer", "description": "Node ID to support"},
-                                "constraint": {"type": "string",  "description": "'pin', 'fix', 'roller', or '1110000'"},
-                            },
-                            "required": ["node_id", "constraint"],
-                        },
-                        "minItems": 1,
-                    }
-                },
-                "required": ["supports"],
-            },
-        ),
-        types.Tool(
-            name="loadcase_create",
-            description="Create one or more static load cases in the MIDAS model.",
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "cases": {
-                        "type": "array",
-                        "items": {
-                            "type": "object",
-                            "properties": {
-                                "id":   {"type": "integer", "description": "Load case ID"},
-                                "name": {"type": "string",  "description": "Load case name (e.g. 'Dead Load', 'HL-93')"},
-                                "type": {"type": "string",  "description": "MIDAS load type code: 'D'=dead, 'L'=live, 'W'=wind, 'USER'=user-defined"},
-                            },
-                            "required": ["id", "name", "type"],
-                        },
-                        "minItems": 1,
-                    }
-                },
-                "required": ["cases"],
-            },
-        ),
-        types.Tool(
-            name="load_selfweight",
-            description="Apply self-weight (gravity) load to a load case.",
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "loadcase_name": {"type": "string", "description": "Load case name to apply self-weight to"},
-                    "factor":        {"type": "number", "description": "Multiplier (default -1.0 for gravity in Z direction)"},
-                },
-                "required": ["loadcase_name"],
-            },
-        ),
-        types.Tool(
-            name="analysis_run",
-            description=(
-                "Run linear static analysis on the current MIDAS model. "
-                "Model must have nodes, elements, boundary conditions, and load cases defined."
-            ),
-            inputSchema={"type": "object", "properties": {}},
-        ),
-        types.Tool(
-            name="result_reactions",
-            description="Get support reactions after analysis. Returns forces and moments at each support node.",
-            inputSchema={"type": "object", "properties": {}},
-        ),
-        types.Tool(
-            name="result_displacements",
-            description="Get node displacements after analysis.",
-            inputSchema={"type": "object", "properties": {}},
-        ),
-        types.Tool(
             name="section_create_composite",
             description=(
-                "Define a steel-concrete composite I-girder section (钢板组合梁). "
-                "The steel plate girder is defined by web and flange dimensions; "
-                "the concrete slab sits on top. Used for composite bridge superstructures."
+                "Define a steel plate girder + concrete slab composite I-section (钢板组合梁). "
+                "Steel web and flanges defined by dimensions; concrete slab defined by effective width and thickness. "
+                "Used for composite bridge superstructures."
             ),
             inputSchema={
                 "type": "object",
@@ -253,10 +196,193 @@ async def list_tools() -> list[types.Tool]:
                     "Bc":   {"type": "number",  "description": "Effective slab width (m)"},
                     "tc":   {"type": "number",  "description": "Slab thickness (m)"},
                     "Hh":   {"type": "number",  "description": "Haunch height (m), 0 if none"},
-                    "EsEc": {"type": "number",  "description": "Modular ratio Es/Ec (default 7.0 for steel/concrete)"},
+                    "EsEc": {"type": "number",  "description": "Modular ratio Es/Ec (default 7.0)"},
                 },
                 "required": ["id", "name", "Hw", "Tw", "B1", "TF1", "B2", "TF2", "Bc", "tc"],
             },
+        ),
+        types.Tool(
+            name="section_create_angle",
+            description=(
+                "Define an angle (L-shape) section for cross-frame diagonals. "
+                "Parameters follow MIDAS DBUSER convention: H (leg height), B (leg width), tw (web/leg thickness), tf (flange/leg thickness). "
+                "For equal-leg angles set H=B and tw=tf."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "id":   {"type": "integer", "description": "Section ID"},
+                    "name": {"type": "string",  "description": "Section name, e.g. 'L100x100x10'"},
+                    "H":    {"type": "number",  "description": "Vertical leg height (m)"},
+                    "B":    {"type": "number",  "description": "Horizontal leg width (m)"},
+                    "tw":   {"type": "number",  "description": "Vertical leg thickness (m)"},
+                    "tf":   {"type": "number",  "description": "Horizontal leg thickness (m)"},
+                },
+                "required": ["id", "name", "H", "B", "tw", "tf"],
+            },
+        ),
+        # ---- Boundary Conditions ----
+        types.Tool(
+            name="boundary_support",
+            description=(
+                "Assign supports to nodes. "
+                "Presets: 'pin' (Dx Dy Dz fixed), 'fix' (all 6 DOF), 'roller' (Dz only). "
+                "Custom: 7-char string '1110000' (Dx Dy Dz Rx Ry Rz Rw, 1=fixed 0=free). "
+                "For curved bridges assign supports along girder-local axes if needed."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "supports": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "node_id":    {"type": "integer", "description": "Node ID"},
+                                "constraint": {"type": "string",  "description": "'pin', 'fix', 'roller', or '1110000'"},
+                            },
+                            "required": ["node_id", "constraint"],
+                        },
+                        "minItems": 1,
+                    }
+                },
+                "required": ["supports"],
+            },
+        ),
+        # ---- Groups ----
+        types.Tool(
+            name="group_create",
+            description=(
+                "Create a structure group containing nodes and/or elements. "
+                "Groups are used for staged construction, selective result output, and cross-frame load distribution. "
+                "Examples: 'Span-1', 'Girder-L', 'CrossFrames'."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "groups": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "name":     {"type": "string",  "description": "Group name"},
+                                "nodes":    {"type": "array",   "items": {"type": "integer"}, "description": "Node IDs in group"},
+                                "elements": {"type": "array",   "items": {"type": "integer"}, "description": "Element IDs in group"},
+                            },
+                            "required": ["name"],
+                        },
+                        "minItems": 1,
+                    }
+                },
+                "required": ["groups"],
+            },
+        ),
+        # ---- Load Cases ----
+        types.Tool(
+            name="loadcase_create",
+            description=(
+                "Create static load cases. "
+                "AASHTO type codes: 'DC'=structural dead, 'DW'=wearing surface/barriers, "
+                "'LL'=live load, 'W'=wind, 'TU'=uniform temp, 'TG'=gradient temp, 'USER'=other."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "cases": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "id":   {"type": "integer", "description": "Load case ID"},
+                                "name": {"type": "string",  "description": "Load case name"},
+                                "type": {"type": "string",  "description": "MIDAS type code: DC, DW, LL, W, TU, TG, USER, D, L…"},
+                            },
+                            "required": ["id", "name", "type"],
+                        },
+                        "minItems": 1,
+                    }
+                },
+                "required": ["cases"],
+            },
+        ),
+        # ---- Loads ----
+        types.Tool(
+            name="load_selfweight",
+            description=(
+                "Apply structural self-weight to a load case (DC). "
+                "MIDAS automatically computes weight from material unit weight × section area. "
+                "Default direction is -Z (gravity). Real MIDAS endpoint: /db/BODF."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "loadcase_name": {"type": "string", "description": "Load case name (must already exist)"},
+                    "factor":        {"type": "number", "description": "Scale factor, default -1.0 (full gravity in -Z)"},
+                    "group_name":    {"type": "string", "description": "Load group name (optional)"},
+                },
+                "required": ["loadcase_name"],
+            },
+        ),
+        types.Tool(
+            name="load_beam_distributed",
+            description=(
+                "Apply a distributed load along beam elements (e.g. wearing surface, barriers, wind). "
+                "Can apply uniform or trapezoidal load over the full element or a partial length. "
+                "Direction 'GZ' = global Z (gravity), 'GY' = global Y (wind transverse). "
+                "Real MIDAS endpoint: /db/bmld."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "loadcase_name": {"type": "string", "description": "Load case name"},
+                    "direction":     {"type": "string", "enum": ["GX","GY","GZ","LX","LY","LZ"], "description": "Load direction"},
+                    "loads": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "element_id": {"type": "integer", "description": "Element ID"},
+                                "w":          {"type": "number",  "description": "Load intensity (kN/m, negative = downward for GZ)"},
+                                "w_end":      {"type": "number",  "description": "End intensity for trapezoidal load (optional, defaults to w)"},
+                                "d_start":    {"type": "number",  "description": "Relative start position 0.0–1.0, default 0.0"},
+                                "d_end":      {"type": "number",  "description": "Relative end position 0.0–1.0, default 1.0"},
+                            },
+                            "required": ["element_id", "w"],
+                        },
+                        "minItems": 1,
+                    }
+                },
+                "required": ["loadcase_name", "direction", "loads"],
+            },
+        ),
+        # ---- Analysis ----
+        types.Tool(
+            name="analysis_run",
+            description=(
+                "Run linear static analysis. "
+                "Model must have nodes, elements, boundary conditions, and at least one load case. "
+                "Real MIDAS endpoint: /doc/ANAL."
+            ),
+            inputSchema={"type": "object", "properties": {}},
+        ),
+        # ---- Results ----
+        types.Tool(
+            name="result_reactions",
+            description="Get support reactions after analysis (forces and moments at each support node).",
+            inputSchema={"type": "object", "properties": {}},
+        ),
+        types.Tool(
+            name="result_displacements",
+            description="Get node displacements (UX, UY, UZ, RX, RY, RZ) after analysis.",
+            inputSchema={"type": "object", "properties": {}},
+        ),
+        types.Tool(
+            name="result_forces",
+            description=(
+                "Get beam element internal forces after analysis: "
+                "axial force (Fx), shear (Fy, Fz), torsion (Mx), bending moments (My, Mz) at element I and J ends."
+            ),
+            inputSchema={"type": "object", "properties": {}},
         ),
     ]
 
@@ -270,18 +396,23 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[types.TextCont
     try:
         conn = get_connection()
         dispatch = {
-            "model_info":          lambda: _model_info(conn),
-            "node_create":         lambda: _node_create(conn, arguments),
-            "element_create":      lambda: _element_create(conn, arguments),
-            "material_create":     lambda: _material_create(conn, arguments),
-            "section_create":      lambda: _section_create(conn, arguments),
-            "boundary_support":    lambda: _boundary_support(conn, arguments),
-            "loadcase_create":     lambda: _loadcase_create(conn, arguments),
-            "load_selfweight":     lambda: _load_selfweight(conn, arguments),
-            "analysis_run":        lambda: _analysis_run(conn),
-            "result_reactions":    lambda: _result_reactions(conn),
-            "result_displacements":      lambda: _result_displacements(conn),
-            "section_create_composite":  lambda: _section_create_composite(conn, arguments),
+            "model_info":              lambda: _model_info(conn),
+            "unit_set":                lambda: _unit_set(conn, arguments),
+            "node_create":             lambda: _node_create(conn, arguments),
+            "element_create":          lambda: _element_create(conn, arguments),
+            "material_create":         lambda: _material_create(conn, arguments),
+            "section_create":          lambda: _section_create(conn, arguments),
+            "section_create_composite": lambda: _section_create_composite(conn, arguments),
+            "section_create_angle":    lambda: _section_create_angle(conn, arguments),
+            "boundary_support":        lambda: _boundary_support(conn, arguments),
+            "group_create":            lambda: _group_create(conn, arguments),
+            "loadcase_create":         lambda: _loadcase_create(conn, arguments),
+            "load_selfweight":         lambda: _load_selfweight(conn, arguments),
+            "load_beam_distributed":   lambda: _load_beam_distributed(conn, arguments),
+            "analysis_run":            lambda: _analysis_run(conn),
+            "result_reactions":        lambda: _result_reactions(conn),
+            "result_displacements":    lambda: _result_displacements(conn),
+            "result_forces":           lambda: _result_forces(conn),
         }
         if name not in dispatch:
             return [types.TextContent(type="text", text=f"Unknown tool: {name}")]
@@ -305,23 +436,33 @@ async def _model_info(conn: MidasConnection) -> list[types.TextContent]:
     matl_resp = conn.get("/db/MATL")
     sect_resp = conn.get("/db/SECT")
 
-    def count(resp: dict, key: str) -> int:
+    def count(resp: dict) -> int:
         d = resp.get("data", {})
-        if isinstance(d, dict):
-            return len(d)
-        return 0
+        return len(d) if isinstance(d, dict) else 0
 
     lines = [
         f"Model:    {info.get('name', 'Unknown')}",
         f"Version:  {info.get('version', '?')}",
         f"Units:    length={info.get('unit', {}).get('length', '?')}, force={info.get('unit', {}).get('force', '?')}",
-        f"Nodes:    {count(node_resp, 'NODE')}",
-        f"Elements: {count(elem_resp, 'ELEM')}",
-        f"Materials:{count(matl_resp, 'MATL')}",
-        f"Sections: {count(sect_resp, 'SECT')}",
+        f"Nodes:    {count(node_resp)}",
+        f"Elements: {count(elem_resp)}",
+        f"Materials:{count(matl_resp)}",
+        f"Sections: {count(sect_resp)}",
         f"Mode:     {'Mock (dev)' if conn.config.mock_mode else 'Real MIDAS'}",
     ]
     return [types.TextContent(type="text", text="\n".join(lines))]
+
+
+async def _unit_set(conn: MidasConnection, args: dict) -> list[types.TextContent]:
+    length = args["length"]
+    force  = args["force"]
+    conn.put("/db/UNIT", data={"Assign": {"1": {
+        "LENGTH": length,
+        "FORCE":  force,
+        "HEAT":   "CAL",
+        "TEMPER": "C",
+    }}})
+    return [types.TextContent(type="text", text=f"Units set: length={length}, force={force}")]
 
 
 async def _node_create(conn: MidasConnection, args: dict) -> list[types.TextContent]:
@@ -329,8 +470,10 @@ async def _node_create(conn: MidasConnection, args: dict) -> list[types.TextCont
     assign = {str(n["id"]): {"X": n["x"], "Y": n["y"], "Z": n["z"]} for n in nodes}
     conn.put("/db/NODE", data={"Assign": assign})
     lines = [f"Created {len(nodes)} node(s):"]
-    for n in nodes:
-        lines.append(f"  Node {n['id']}: ({n['x']}, {n['y']}, {n['z']})")
+    for n in nodes[:10]:
+        lines.append(f"  Node {n['id']}: ({n['x']:.4f}, {n['y']:.4f}, {n['z']:.4f})")
+    if len(nodes) > 10:
+        lines.append(f"  ... and {len(nodes)-10} more")
     return [types.TextContent(type="text", text="\n".join(lines))]
 
 
@@ -342,32 +485,53 @@ async def _element_create(conn: MidasConnection, args: dict) -> list[types.TextC
             "TYPE":  e["type"],
             "MATL":  e["material"],
             "SECT":  e["section"],
-            "NODE":  [e["node_i"], e["node_j"]],  # real MIDAS uses NODE not NODES
+            "NODE":  [e["node_i"], e["node_j"]],
             "ANGLE": e.get("angle", 0),
         }
     conn.put("/db/ELEM", data={"Assign": assign})
     lines = [f"Created {len(elements)} element(s):"]
-    for e in elements:
+    for e in elements[:10]:
         lines.append(f"  Elem {e['id']}: {e['type']} N{e['node_i']}→N{e['node_j']} (matl={e['material']}, sect={e['section']})")
+    if len(elements) > 10:
+        lines.append(f"  ... and {len(elements)-10} more")
     return [types.TextContent(type="text", text="\n".join(lines))]
 
 
 async def _material_create(conn: MidasConnection, args: dict) -> list[types.TextContent]:
+    mtype = args["type"]
     data: dict[str, Any] = {
-        "NAME":  args["name"],
-        "TYPE":  args["type"],
+        "NAME": args["name"],
+        "TYPE": mtype,
     }
-    if "standard" in args:
-        data["STANDARD"] = args["standard"]
-    if "grade" in args:
-        data["DB"] = args["grade"]
+    # Default physical properties by material type
+    defaults: dict[str, Any] = {}
+    if mtype == "STEEL":
+        defaults = {"ELAST": 206000, "POISN": 0.3, "UNITW": 78.5}
+    elif mtype == "CONC":
+        defaults = {"ELAST": 32500,  "POISN": 0.2, "UNITW": 25.0}
+
+    data.update(defaults)
+
+    # User-provided overrides
     if "E" in args:
         data["ELAST"] = args["E"]
     if "nu" in args:
         data["POISN"] = args["nu"]
+    if "unitw" in args:
+        data["UNITW"] = args["unitw"]
+    if "standard" in args:
+        data["STANDARD"] = args["standard"]
+    if "grade" in args:
+        data["DB"] = args["grade"]
 
     conn.put("/db/MATL", data={"Assign": {str(args["id"]): data}})
-    return [types.TextContent(type="text", text=f"Created material {args['id']}: {args['name']} ({args['type']})")]
+    return [types.TextContent(
+        type="text",
+        text=(
+            f"Created material {args['id']}: {args['name']} ({mtype})\n"
+            f"  E={data.get('ELAST')} MPa, nu={data.get('POISN')}, unitw={data.get('UNITW')} kN/m³"
+        ),
+    )]
 
 
 async def _section_create(conn: MidasConnection, args: dict) -> list[types.TextContent]:
@@ -392,7 +556,7 @@ async def _section_create(conn: MidasConnection, args: dict) -> list[types.TextC
 
 
 async def _section_create_composite(conn: MidasConnection, args: dict) -> list[types.TextContent]:
-    """Steel-concrete composite I-girder section (MIDAS SECTTYPE=COMPOSITE, SHAPE=I)."""
+    """Steel plate girder + concrete slab composite I-section. SDK: _SS_COMP_STEEL_I_TYPE1."""
     EsEc = args.get("EsEc", 7.0)
     data: dict[str, Any] = {
         "SECTTYPE": "COMPOSITE",
@@ -409,15 +573,15 @@ async def _section_create_composite(conn: MidasConnection, args: dict) -> list[t
                     args["TF2"],  # bottom flange thickness
                 ],
             },
-            "MATL_ELAST":     EsEc,
-            "MATL_DENS":      1.0,
-            "MATL_POIS_S":    0,
-            "MATL_POIS_C":    0,
-            "MATL_THERMAL":   0,
-            "USE_MULTI_ELAST": False,
-            "LONGTERM_ESEC":  0,
-            "SHRINK_ESEC":    0,
-            "USE_SHEAR_DEFORM": True,
+            "MATL_ELAST":        EsEc,
+            "MATL_DENS":         1.0,
+            "MATL_POIS_S":       0,
+            "MATL_POIS_C":       0,
+            "MATL_THERMAL":      0,
+            "USE_MULTI_ELAST":   False,
+            "LONGTERM_ESEC":     0,
+            "SHRINK_ESEC":       0,
+            "USE_SHEAR_DEFORM":  True,
             "USE_WARPING_EFFECT": False,
         },
         "SECT_AFTER": {
@@ -429,11 +593,38 @@ async def _section_create_composite(conn: MidasConnection, args: dict) -> list[t
         type="text",
         text=(
             f"Created composite section {args['id']}: {args['name']}\n"
-            f"  Web: {args['Hw']}×{args['Tw']} m\n"
-            f"  Top flange: {args['B1']}×{args['TF1']} m\n"
-            f"  Bottom flange: {args['B2']}×{args['TF2']} m\n"
+            f"  Web: {args['Hw']} × {args['Tw']} m\n"
+            f"  Top flange: {args['B1']} × {args['TF1']} m\n"
+            f"  Bottom flange: {args['B2']} × {args['TF2']} m\n"
             f"  Slab: width={args['Bc']} m, t={args['tc']} m, haunch={args.get('Hh',0)} m\n"
             f"  Modular ratio Es/Ec={EsEc}"
+        ),
+    )]
+
+
+async def _section_create_angle(conn: MidasConnection, args: dict) -> list[types.TextContent]:
+    """L-angle section for cross-frame diagonals. SDK: _SS_DBUSER with SHAPE='L'.
+    vSIZE = [H, B, tw, tf] — vertical leg height, horiz leg width, leg thicknesses.
+    """
+    data: dict[str, Any] = {
+        "SECTTYPE": "DBUSER",
+        "SECT_NAME": args["name"],
+        "SECT_BEFORE": {
+            "SHAPE": "L",
+            "DATATYPE": 2,
+            "SECT_I": {
+                "vSIZE": [args["H"], args["B"], args["tw"], args["tf"]],
+            },
+            "USE_SHEAR_DEFORM":  True,
+            "USE_WARPING_EFFECT": False,
+        },
+    }
+    conn.put("/db/SECT", data={"Assign": {str(args["id"]): data}})
+    return [types.TextContent(
+        type="text",
+        text=(
+            f"Created angle section {args['id']}: {args['name']}\n"
+            f"  L {args['H']*1000:.0f}×{args['B']*1000:.0f}×{args['tw']*1000:.0f} mm"
         ),
     )]
 
@@ -441,23 +632,40 @@ async def _section_create_composite(conn: MidasConnection, args: dict) -> list[t
 async def _boundary_support(conn: MidasConnection, args: dict) -> list[types.TextContent]:
     supports = args["supports"]
     assign = {}
-    _sup_count = 1
-    for s in supports:
+    for idx, s in enumerate(supports, start=1):
         c = s["constraint"]
         if c == "pin":    c = "1110000"
         elif c == "fix":  c = "1111111"
         elif c == "roller": c = "0010000"
         if len(c) < 7:
             c = c + "0" * (7 - len(c))
-        # Real MIDAS endpoint: /db/cons  format: ITEMS array with CONSTRAINT string
         assign[str(s["node_id"])] = {
-            "ITEMS": [{"ID": _sup_count, "CONSTRAINT": c[:7], "GROUP_NAME": ""}]
+            "ITEMS": [{"ID": idx, "CONSTRAINT": c[:7], "GROUP_NAME": ""}]
         }
-        _sup_count += 1
     conn.put("/db/cons", data={"Assign": assign})
     lines = [f"Assigned supports to {len(supports)} node(s):"]
     for s in supports:
         lines.append(f"  Node {s['node_id']}: {s['constraint']}")
+    return [types.TextContent(type="text", text="\n".join(lines))]
+
+
+async def _group_create(conn: MidasConnection, args: dict) -> list[types.TextContent]:
+    """Structure groups. SDK: Group.Structure → PUT /db/GRUP."""
+    groups = args["groups"]
+    assign = {}
+    for idx, g in enumerate(groups, start=1):
+        assign[str(idx)] = {
+            "NAME":   g["name"],
+            "P_TYPE": 0,
+            "N_LIST": g.get("nodes", []),
+            "E_LIST": g.get("elements", []),
+        }
+    conn.put("/db/GRUP", data={"Assign": assign})
+    lines = [f"Created {len(groups)} group(s):"]
+    for g in groups:
+        n = len(g.get("nodes", []))
+        e = len(g.get("elements", []))
+        lines.append(f"  '{g['name']}': {n} nodes, {e} elements")
     return [types.TextContent(type="text", text="\n".join(lines))]
 
 
@@ -478,44 +686,117 @@ async def _loadcase_create(conn: MidasConnection, args: dict) -> list[types.Text
 
 
 async def _load_selfweight(conn: MidasConnection, args: dict) -> list[types.TextContent]:
+    """Self-weight. Real MIDAS endpoint: /db/BODF  (Body Force).
+    FV = [Fx, Fy, Fz] direction vector; factor applied in Z.
+    """
     lcname = args["loadcase_name"]
     factor = args.get("factor", -1.0)
-    conn.put("/db/SELF", data={"Assign": {"1": {"LCNAME": lcname, "GX": 0, "GY": 0, "GZ": factor}}})
-    return [types.TextContent(type="text", text=f"Applied self-weight (factor={factor}) to load case '{lcname}'")]
+    group  = args.get("group_name", "")
+    conn.put("/db/BODF", data={"Assign": {"1": {
+        "LCNAME":     lcname,
+        "GROUP_NAME": group,
+        "FV":         [0, 0, factor],
+    }}})
+    return [types.TextContent(
+        type="text",
+        text=f"Applied self-weight (GZ factor={factor}) to load case '{lcname}'",
+    )]
+
+
+async def _load_beam_distributed(conn: MidasConnection, args: dict) -> list[types.TextContent]:
+    """Distributed load on beam elements. Real MIDAS endpoint: /db/bmld.
+    TYPE=UNILOAD for uniform/trapezoidal; D=[rel_start, rel_end]; P=[w_start, w_end].
+    """
+    lcname    = args["loadcase_name"]
+    direction = args["direction"]
+    loads     = args["loads"]
+    assign    = {}
+    for idx, ld in enumerate(loads, start=1):
+        d_start = ld.get("d_start", 0.0)
+        d_end   = ld.get("d_end",   1.0)
+        w_start = ld["w"]
+        w_end   = ld.get("w_end", w_start)
+        assign[str(idx)] = {
+            "ELEMENT":        ld["element_id"],
+            "LCNAME":         lcname,
+            "LDGR":           "",
+            "CMD":            "BLOAD",
+            "TYPE":           "UNILOAD",
+            "DIRECTION":      direction,
+            "D":              [d_start, d_end],
+            "P":              [w_start, w_end],
+            "USE_ECCEN":      False,
+            "USE_PROJECTION": False,
+        }
+    conn.put("/db/bmld", data={"Assign": assign})
+    lines = [f"Applied distributed loads to {len(loads)} element(s) (LC='{lcname}', dir={direction}):"]
+    for ld in loads[:10]:
+        w_end = ld.get("w_end", ld["w"])
+        if ld["w"] == w_end:
+            lines.append(f"  Elem {ld['element_id']}: {ld['w']} kN/m uniform")
+        else:
+            lines.append(f"  Elem {ld['element_id']}: {ld['w']}→{w_end} kN/m trapezoidal")
+    if len(loads) > 10:
+        lines.append(f"  ... and {len(loads)-10} more")
+    return [types.TextContent(type="text", text="\n".join(lines))]
 
 
 async def _analysis_run(conn: MidasConnection) -> list[types.TextContent]:
     resp = conn.post("/analysis/run")
     data = resp.get("data", {})
-    status = data.get("status", "unknown")
+    status   = data.get("status", "unknown")
     warnings = data.get("warnings", 0)
-    errors = data.get("errors", 0)
-    msg = data.get("message", "")
+    errors   = data.get("errors", 0)
+    msg      = data.get("message", "")
     text = f"Analysis {status}\n  Warnings: {warnings}\n  Errors: {errors}\n  {msg}"
     return [types.TextContent(type="text", text=text)]
 
 
 async def _result_reactions(conn: MidasConnection) -> list[types.TextContent]:
-    resp = conn.get("/post/reactions")
-    data = resp.get("data", {})
+    resp  = conn.get("/post/reactions")
+    data  = resp.get("data", {})
     nodes = data.get("NODE", {})
     if not nodes:
         return [types.TextContent(type="text", text="No reaction data. Run analysis first.")]
-    lines = ["Support Reactions:"]
+    lines = ["Support Reactions (kN / kN·m):"]
     for nid, r in nodes.items():
-        lines.append(f"  Node {nid}: FX={r.get('FX',0):.3f}  FY={r.get('FY',0):.3f}  FZ={r.get('FZ',0):.3f}")
+        lines.append(
+            f"  Node {nid}: FX={r.get('FX',0):8.3f}  FY={r.get('FY',0):8.3f}  FZ={r.get('FZ',0):8.3f}"
+            f"  MX={r.get('MX',0):8.3f}  MY={r.get('MY',0):8.3f}  MZ={r.get('MZ',0):8.3f}"
+        )
     return [types.TextContent(type="text", text="\n".join(lines))]
 
 
 async def _result_displacements(conn: MidasConnection) -> list[types.TextContent]:
-    resp = conn.get("/post/displacements")
-    data = resp.get("data", {})
+    resp  = conn.get("/post/displacements")
+    data  = resp.get("data", {})
     nodes = data.get("NODE", {})
     if not nodes:
         return [types.TextContent(type="text", text="No displacement data. Run analysis first.")]
-    lines = ["Node Displacements:"]
+    lines = ["Node Displacements (m / rad):"]
     for nid, d in nodes.items():
-        lines.append(f"  Node {nid}: UX={d.get('UX',0):.6f}  UY={d.get('UY',0):.6f}  UZ={d.get('UZ',0):.6f}")
+        lines.append(
+            f"  Node {nid}: UX={d.get('UX',0):10.6f}  UY={d.get('UY',0):10.6f}  UZ={d.get('UZ',0):10.6f}"
+        )
+    return [types.TextContent(type="text", text="\n".join(lines))]
+
+
+async def _result_forces(conn: MidasConnection) -> list[types.TextContent]:
+    resp  = conn.get("/post/forces")
+    data  = resp.get("data", {})
+    elems = data.get("ELEM", {})
+    if not elems:
+        return [types.TextContent(type="text", text="No force data. Run analysis first.")]
+    lines = ["Element Internal Forces (kN / kN·m):"]
+    lines.append(f"  {'Elem':>5}  {'End':>3}  {'Fx':>9}  {'Fy':>9}  {'Fz':>9}  {'Mx':>9}  {'My':>9}  {'Mz':>9}")
+    for eid, ef in elems.items():
+        for end_label, end_key in [("I", "I"), ("J", "J")]:
+            r = ef.get(end_key, {})
+            lines.append(
+                f"  {eid:>5}  {end_label:>3}"
+                f"  {r.get('FX',0):9.3f}  {r.get('FY',0):9.3f}  {r.get('FZ',0):9.3f}"
+                f"  {r.get('MX',0):9.3f}  {r.get('MY',0):9.3f}  {r.get('MZ',0):9.3f}"
+            )
     return [types.TextContent(type="text", text="\n".join(lines))]
 
 
