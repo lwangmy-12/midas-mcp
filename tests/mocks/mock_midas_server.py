@@ -34,7 +34,7 @@ class MockMidasDatabase:
     ELEM: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     MATL: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     SECT: Dict[str, Dict[str, Any]] = field(default_factory=dict)
-    SPRI: Dict[str, Dict[str, Any]] = field(default_factory=dict)   # Supports
+    CONS: Dict[str, Dict[str, Any]] = field(default_factory=dict)   # Supports (/db/cons)
     STLD: Dict[str, Dict[str, Any]] = field(default_factory=dict)   # Static load cases
     SELF: Dict[str, Dict[str, Any]] = field(default_factory=dict)   # Self-weight
     LOAD: Dict[str, Dict[str, Any]] = field(default_factory=dict)   # Nodal loads

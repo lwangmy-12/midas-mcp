@@ -312,11 +312,11 @@ async def _element_create(conn: MidasConnection, args: dict) -> list[types.TextC
     assign = {}
     for e in elements:
         assign[str(e["id"])] = {
-            "TYPE":   e["type"],
-            "MATL":   e["material"],
-            "SECT":   e["section"],
-            "NODES":  [e["node_i"], e["node_j"]],
-            "ANGLE":  e.get("angle", 0),
+            "TYPE":  e["type"],
+            "MATL":  e["material"],
+            "SECT":  e["section"],
+            "NODE":  [e["node_i"], e["node_j"]],  # real MIDAS uses NODE not NODES
+            "ANGLE": e.get("angle", 0),
         }
     conn.put("/db/ELEM", data={"Assign": assign})
     lines = [f"Created {len(elements)} element(s):"]
@@ -367,18 +367,20 @@ async def _section_create(conn: MidasConnection, args: dict) -> list[types.TextC
 async def _boundary_support(conn: MidasConnection, args: dict) -> list[types.TextContent]:
     supports = args["supports"]
     assign = {}
+    _sup_count = 1
     for s in supports:
         c = s["constraint"]
-        if c == "pin":   c = "1110000"
-        elif c == "fix": c = "1111111"
+        if c == "pin":    c = "1110000"
+        elif c == "fix":  c = "1111111"
         elif c == "roller": c = "0010000"
         if len(c) < 7:
             c = c + "0" * (7 - len(c))
+        # Real MIDAS endpoint: /db/cons  format: ITEMS array with CONSTRAINT string
         assign[str(s["node_id"])] = {
-            "CONST": [int(x) for x in c[:7]],
-            "GROUP": "",
+            "ITEMS": [{"ID": _sup_count, "CONSTRAINT": c[:7], "GROUP_NAME": ""}]
         }
-    conn.put("/db/SPRI", data={"Assign": assign})
+        _sup_count += 1
+    conn.put("/db/cons", data={"Assign": assign})
     lines = [f"Assigned supports to {len(supports)} node(s):"]
     for s in supports:
         lines.append(f"  Node {s['node_id']}: {s['constraint']}")
