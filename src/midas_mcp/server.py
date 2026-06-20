@@ -232,6 +232,32 @@ async def list_tools() -> list[types.Tool]:
             description="Get node displacements after analysis.",
             inputSchema={"type": "object", "properties": {}},
         ),
+        types.Tool(
+            name="section_create_composite",
+            description=(
+                "Define a steel-concrete composite I-girder section (钢板组合梁). "
+                "The steel plate girder is defined by web and flange dimensions; "
+                "the concrete slab sits on top. Used for composite bridge superstructures."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "id":   {"type": "integer", "description": "Section ID"},
+                    "name": {"type": "string",  "description": "Section name, e.g. 'G1-MID'"},
+                    "Hw":   {"type": "number",  "description": "Web height (m)"},
+                    "Tw":   {"type": "number",  "description": "Web thickness (m)"},
+                    "B1":   {"type": "number",  "description": "Top flange width (m)"},
+                    "TF1":  {"type": "number",  "description": "Top flange thickness (m)"},
+                    "B2":   {"type": "number",  "description": "Bottom flange width (m)"},
+                    "TF2":  {"type": "number",  "description": "Bottom flange thickness (m)"},
+                    "Bc":   {"type": "number",  "description": "Effective slab width (m)"},
+                    "tc":   {"type": "number",  "description": "Slab thickness (m)"},
+                    "Hh":   {"type": "number",  "description": "Haunch height (m), 0 if none"},
+                    "EsEc": {"type": "number",  "description": "Modular ratio Es/Ec (default 7.0 for steel/concrete)"},
+                },
+                "required": ["id", "name", "Hw", "Tw", "B1", "TF1", "B2", "TF2", "Bc", "tc"],
+            },
+        ),
     ]
 
 
@@ -254,7 +280,8 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[types.TextCont
             "load_selfweight":     lambda: _load_selfweight(conn, arguments),
             "analysis_run":        lambda: _analysis_run(conn),
             "result_reactions":    lambda: _result_reactions(conn),
-            "result_displacements": lambda: _result_displacements(conn),
+            "result_displacements":      lambda: _result_displacements(conn),
+            "section_create_composite":  lambda: _section_create_composite(conn, arguments),
         }
         if name not in dispatch:
             return [types.TextContent(type="text", text=f"Unknown tool: {name}")]
@@ -362,6 +389,53 @@ async def _section_create(conn: MidasConnection, args: dict) -> list[types.TextC
     conn.put("/db/SECT", data={"Assign": {str(args["id"]): data}})
     label = args.get("designation", args["name"])
     return [types.TextContent(type="text", text=f"Created section {args['id']}: {label} ({args['source']})")]
+
+
+async def _section_create_composite(conn: MidasConnection, args: dict) -> list[types.TextContent]:
+    """Steel-concrete composite I-girder section (MIDAS SECTTYPE=COMPOSITE, SHAPE=I)."""
+    EsEc = args.get("EsEc", 7.0)
+    data: dict[str, Any] = {
+        "SECTTYPE": "COMPOSITE",
+        "SECT_NAME": args["name"],
+        "SECT_BEFORE": {
+            "SHAPE": "I",
+            "SECT_I": {
+                "vSIZE": [
+                    args["Hw"],   # web height
+                    args["Tw"],   # web thickness
+                    args["B1"],   # top flange width
+                    args["TF1"],  # top flange thickness
+                    args["B2"],   # bottom flange width
+                    args["TF2"],  # bottom flange thickness
+                ],
+            },
+            "MATL_ELAST":     EsEc,
+            "MATL_DENS":      1.0,
+            "MATL_POIS_S":    0,
+            "MATL_POIS_C":    0,
+            "MATL_THERMAL":   0,
+            "USE_MULTI_ELAST": False,
+            "LONGTERM_ESEC":  0,
+            "SHRINK_ESEC":    0,
+            "USE_SHEAR_DEFORM": True,
+            "USE_WARPING_EFFECT": False,
+        },
+        "SECT_AFTER": {
+            "SLAB": [args["Bc"], args["tc"], args.get("Hh", 0)],
+        },
+    }
+    conn.put("/db/SECT", data={"Assign": {str(args["id"]): data}})
+    return [types.TextContent(
+        type="text",
+        text=(
+            f"Created composite section {args['id']}: {args['name']}\n"
+            f"  Web: {args['Hw']}×{args['Tw']} m\n"
+            f"  Top flange: {args['B1']}×{args['TF1']} m\n"
+            f"  Bottom flange: {args['B2']}×{args['TF2']} m\n"
+            f"  Slab: width={args['Bc']} m, t={args['tc']} m, haunch={args.get('Hh',0)} m\n"
+            f"  Modular ratio Es/Ec={EsEc}"
+        ),
+    )]
 
 
 async def _boundary_support(conn: MidasConnection, args: dict) -> list[types.TextContent]:
