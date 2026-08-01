@@ -1,5 +1,6 @@
 # Core MCP and AI
-mcp>=0.9.0
+# Keep this on the 0.x API family used by the current server implementation.
+mcp>=0.9.0,<1
 
 # HTTP Client for MIDAS RESTful API
 requests>=2.31

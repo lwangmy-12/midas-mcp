@@ -249,6 +249,35 @@ def create_mock_app() -> Flask:
 
         return success_response({"message": "New model created", "info": db.model_info})
 
+    @app.route("/model/open", methods=["POST"])
+    def open_model():
+        """Open an existing model path or identifier."""
+        valid, error = validate_api_key()
+        if not valid:
+            return error_response(error, 401)
+
+        data = request.get_json() or {}
+        path = data.get("path", "")
+        if not path:
+            return error_response("path is required", 400)
+
+        db.model_info["name"] = path
+        return success_response({"message": f"Model opened: {path}", "info": db.model_info})
+
+    @app.route("/model/save", methods=["POST"])
+    def save_model():
+        """Save current model information to a path."""
+        valid, error = validate_api_key()
+        if not valid:
+            return error_response(error, 401)
+
+        data = request.get_json() or {}
+        path = data.get("path", "")
+        if not path:
+            return error_response("path is required", 400)
+
+        return success_response({"message": f"Model saved to {path}", "path": path})
+
     @app.route("/analysis/run", methods=["POST"])
     def run_analysis():
         """Simulate running analysis."""

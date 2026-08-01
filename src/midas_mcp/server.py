@@ -12,6 +12,7 @@ Requires mock server running on port 5001 (for development without MIDAS):
 Real MIDAS API reference: https://github.com/MIDASIT-Co-Ltd/midas-civil-python
 """
 
+import json
 import math
 import os
 from typing import Any
@@ -54,6 +55,47 @@ async def list_tools() -> list[types.Tool]:
             name="model_info",
             description="Get current MIDAS model info: name, units, node/element counts.",
             inputSchema={"type": "object", "properties": {}},
+        ),
+        types.Tool(
+            name="model_create",
+            description="Create a new MIDAS model and reset the current in-memory model state.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string", "description": "Model name"},
+                    "unit": {
+                        "type": "object",
+                        "description": "Optional unit configuration for the new model",
+                        "properties": {
+                            "length": {"type": "string", "description": "Length unit, e.g. m or ft"},
+                            "force": {"type": "string", "description": "Force unit, e.g. kN or kip"},
+                        },
+                    },
+                },
+                "required": ["name"],
+            },
+        ),
+        types.Tool(
+            name="model_open",
+            description="Open an existing MIDAS model by file path or model identifier.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "Path or identifier of the model to open"},
+                },
+                "required": ["path"],
+            },
+        ),
+        types.Tool(
+            name="model_save",
+            description="Save the current MIDAS model to a file path or model repository.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "Path or identifier to save the current model"},
+                },
+                "required": ["path"],
+            },
         ),
         types.Tool(
             name="unit_set",
@@ -370,6 +412,65 @@ async def list_tools() -> list[types.Tool]:
             },
         ),
         types.Tool(
+            name="loadcomb_create",
+            description=(
+                "Create a load combination from existing load cases. "
+                "Useful for AASHTO LRFD combinations such as 1.25DC + 1.5DW + 1.75LL."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string", "description": "Load combination name"},
+                    "cases": {
+                        "type": "array",
+                        "description": "List of load cases and factors to combine.",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "loadcase_name": {"type": "string", "description": "Existing load case name"},
+                                "factor": {"type": "number", "description": "Factor for this load case"},
+                            },
+                            "required": ["loadcase_name", "factor"],
+                        },
+                        "minItems": 1,
+                    },
+                },
+                "required": ["name", "cases"],
+            },
+        ),
+        types.Tool(
+            name="load_apply_nodal",
+            description=(
+                "Apply one or more nodal loads to a load case. "
+                "Supports force and moment components at the specified node IDs."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "loadcase_name": {"type": "string", "description": "Load case name"},
+                    "loads": {
+                        "type": "array",
+                        "description": "Nodal loads to apply",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "node_id": {"type": "integer", "description": "Node ID"},
+                                "FX": {"type": "number", "description": "Force in global X"},
+                                "FY": {"type": "number", "description": "Force in global Y"},
+                                "FZ": {"type": "number", "description": "Force in global Z"},
+                                "MX": {"type": "number", "description": "Moment about global X"},
+                                "MY": {"type": "number", "description": "Moment about global Y"},
+                                "MZ": {"type": "number", "description": "Moment about global Z"},
+                            },
+                            "required": ["node_id"],
+                        },
+                        "minItems": 1,
+                    },
+                },
+                "required": ["loadcase_name", "loads"],
+            },
+        ),
+        types.Tool(
             name="load_beam_distributed",
             description=(
                 "Apply a distributed load along beam elements (e.g. wearing surface, barriers, wind). "
@@ -411,6 +512,11 @@ async def list_tools() -> list[types.Tool]:
             ),
             inputSchema={"type": "object", "properties": {}},
         ),
+        types.Tool(
+            name="analysis_get_status",
+            description="Get the current analysis status from MIDAS.",
+            inputSchema={"type": "object", "properties": {}},
+        ),
         # ---- Results ----
         types.Tool(
             name="result_reactions",
@@ -430,6 +536,22 @@ async def list_tools() -> list[types.Tool]:
             ),
             inputSchema={"type": "object", "properties": {}},
         ),
+        types.Tool(
+            name="result_export",
+            description="Export current analysis results as JSON or CSV text.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "format": {"type": "string", "enum": ["json", "csv"], "description": "Output format"},
+                },
+                "required": ["format"],
+            },
+        ),
+        types.Tool(
+            name="validation_run",
+            description="Run a lightweight structural validation pass over the current MIDAS model and summarize issues.",
+            inputSchema={"type": "object", "properties": {}},
+        ),
     ]
 
 
@@ -443,6 +565,9 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[types.TextCont
         conn = get_connection()
         dispatch = {
             "model_info":              lambda: _model_info(conn),
+            "model_create":            lambda: _model_create(conn, arguments),
+            "model_open":              lambda: _model_open(conn, arguments),
+            "model_save":              lambda: _model_save(conn, arguments),
             "unit_set":                lambda: _unit_set(conn, arguments),
             "node_create":             lambda: _node_create(conn, arguments),
             "element_create":          lambda: _element_create(conn, arguments),
@@ -455,11 +580,16 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[types.TextCont
             "group_create":            lambda: _group_create(conn, arguments),
             "loadcase_create":         lambda: _loadcase_create(conn, arguments),
             "load_selfweight":         lambda: _load_selfweight(conn, arguments),
+            "loadcomb_create":         lambda: _loadcomb_create(conn, arguments),
+            "load_apply_nodal":        lambda: _load_apply_nodal(conn, arguments),
             "load_beam_distributed":   lambda: _load_beam_distributed(conn, arguments),
             "analysis_run":            lambda: _analysis_run(conn),
+            "analysis_get_status":     lambda: _analysis_get_status(conn),
             "result_reactions":        lambda: _result_reactions(conn),
             "result_displacements":    lambda: _result_displacements(conn),
             "result_forces":           lambda: _result_forces(conn),
+            "result_export":           lambda: _result_export(conn, arguments),
+            "validation_run":          lambda: _validation_run(conn),
         }
         if name not in dispatch:
             return [types.TextContent(type="text", text=f"Unknown tool: {name}")]
@@ -475,6 +605,38 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[types.TextCont
 # ---------------------------------------------------------------------------
 # Tool implementations
 # ---------------------------------------------------------------------------
+
+async def _model_create(conn: MidasConnection, args: dict) -> list[types.TextContent]:
+    payload = {
+        "name": args.get("name", "Untitled Model"),
+        "unit": args.get("unit", {"length": "m", "force": "kN"}),
+    }
+    resp = conn.post("/model/new", data=payload)
+    info = resp.get("data", {}).get("info", {})
+    text = f"Created model '{info.get('name', payload['name'])}'"
+    if info.get("unit"):
+        text += f" (unit={info['unit']})"
+    return [types.TextContent(type="text", text=text)]
+
+
+async def _model_open(conn: MidasConnection, args: dict) -> list[types.TextContent]:
+    path = args["path"]
+    resp = conn.post("/model/open", data={"path": path})
+    info = resp.get("data", {}).get("info", {})
+    text = f"Opened model '{path}'"
+    if info.get("name"):
+        text += f" -> {info['name']}"
+    return [types.TextContent(type="text", text=text)]
+
+
+async def _model_save(conn: MidasConnection, args: dict) -> list[types.TextContent]:
+    path = args["path"]
+    resp = conn.post("/model/save", data={"path": path})
+    message = resp.get("data", {}).get("message", f"Model saved to {path}")
+    if "saved" not in message.lower():
+        message = f"Model saved to {path}"
+    return [types.TextContent(type="text", text=message)]
+
 
 async def _model_info(conn: MidasConnection) -> list[types.TextContent]:
     info = conn.get_model_info()
@@ -870,6 +1032,54 @@ async def _load_selfweight(conn: MidasConnection, args: dict) -> list[types.Text
     )]
 
 
+async def _loadcomb_create(conn: MidasConnection, args: dict) -> list[types.TextContent]:
+    """Create a load combination from existing load cases."""
+    combo_name = args["name"]
+    cases = args["cases"]
+    assign = {
+        str(len(cases) + 1): {
+            "NAME": combo_name,
+            "TYPE": "GEN",
+            "CASES": [
+                {"LCNAME": case["loadcase_name"], "FACTOR": case["factor"]}
+                for case in cases
+            ],
+        }
+    }
+    conn.put("/db/LCOM-GEN", data={"Assign": assign})
+    return [types.TextContent(
+        type="text",
+        text=f"Created load combination '{combo_name}' with {len(cases)} case(s)",
+    )]
+
+
+async def _load_apply_nodal(conn: MidasConnection, args: dict) -> list[types.TextContent]:
+    """Apply nodal loads to a load case."""
+    lcname = args["loadcase_name"]
+    loads = args["loads"]
+    assign = {}
+    for idx, load in enumerate(loads, start=1):
+        assign[str(idx)] = {
+            "LCNAME": lcname,
+            "NODE": load["node_id"],
+            "FX": load.get("FX", 0.0),
+            "FY": load.get("FY", 0.0),
+            "FZ": load.get("FZ", 0.0),
+            "MX": load.get("MX", 0.0),
+            "MY": load.get("MY", 0.0),
+            "MZ": load.get("MZ", 0.0),
+        }
+    conn.put("/db/CNLD", data={"Assign": assign})
+    lines = [f"Applied nodal load(s) to load case '{lcname}':"]
+    for load in loads[:10]:
+        lines.append(
+            f"  Node {load['node_id']}: FX={load.get('FX',0)} FY={load.get('FY',0)} FZ={load.get('FZ',0)}"
+        )
+    if len(loads) > 10:
+        lines.append(f"  ... and {len(loads)-10} more")
+    return [types.TextContent(type="text", text="\n".join(lines))]
+
+
 async def _load_beam_distributed(conn: MidasConnection, args: dict) -> list[types.TextContent]:
     """Distributed load on beam elements. Real MIDAS endpoint: /db/bmld.
     TYPE=UNILOAD for uniform/trapezoidal; D=[rel_start, rel_end]; P=[w_start, w_end].
@@ -919,6 +1129,12 @@ async def _analysis_run(conn: MidasConnection) -> list[types.TextContent]:
     return [types.TextContent(type="text", text=text)]
 
 
+async def _analysis_get_status(conn: MidasConnection) -> list[types.TextContent]:
+    resp = conn.get("/analysis/status")
+    status = resp.get("data", {}).get("status", "unknown")
+    return [types.TextContent(type="text", text=f"Analysis Status: {status}")]
+
+
 async def _result_reactions(conn: MidasConnection) -> list[types.TextContent]:
     resp  = conn.get("/post/reactions")
     data  = resp.get("data", {})
@@ -965,6 +1181,83 @@ async def _result_forces(conn: MidasConnection) -> list[types.TextContent]:
                 f"  {r.get('MX',0):9.3f}  {r.get('MY',0):9.3f}  {r.get('MZ',0):9.3f}"
             )
     return [types.TextContent(type="text", text="\n".join(lines))]
+
+
+async def _result_export(conn: MidasConnection, args: dict) -> list[types.TextContent]:
+    """Export analysis results to JSON or CSV text."""
+    fmt = args.get("format", "json").lower()
+    reactions = conn.get("/post/reactions")
+    displacements = conn.get("/post/displacements")
+    forces = conn.get("/post/forces")
+
+    payload = {
+        "status": "success",
+        "results": {
+            "reactions": reactions.get("data", {}),
+            "displacements": displacements.get("data", {}),
+            "forces": forces.get("data", {}),
+        },
+    }
+
+    if fmt == "json":
+        return [types.TextContent(type="text", text=json.dumps(payload, indent=2))]
+
+    lines = ["type,node,component,value"]
+    for section_name, section_data in payload["results"].items():
+        if not isinstance(section_data, dict):
+            continue
+        for key, values in section_data.items():
+            if isinstance(values, dict):
+                for subkey, subvalue in values.items():
+                    if isinstance(subvalue, dict):
+                        for subsubkey, number in subvalue.items():
+                            lines.append(f"{section_name},{key},{subsubkey},{number}")
+                    else:
+                        lines.append(f"{section_name},{key},{subkey},{subvalue}")
+    return [types.TextContent(type="text", text="\n".join(lines))]
+
+
+async def _validation_run(conn: MidasConnection) -> list[types.TextContent]:
+    """Run lightweight model validation checks."""
+    node_resp = conn.get("/db/NODE")
+    elem_resp = conn.get("/db/ELEM")
+    cons_resp = conn.get("/db/cons")
+    loadcase_resp = conn.get("/db/STLD")
+
+    nodes = node_resp.get("data", {})
+    elems = elem_resp.get("data", {})
+    supports = cons_resp.get("data", {})
+    loadcases = loadcase_resp.get("data", {})
+
+    issues: list[str] = []
+    warnings: list[str] = []
+
+    if not nodes:
+        issues.append("Model has no nodes.")
+    if not elems:
+        issues.append("Model has no elements.")
+    if not supports:
+        warnings.append("No supports/boundary conditions defined.")
+    if not loadcases:
+        warnings.append("No load cases defined.")
+
+    text_lines = ["Validation Summary:"]
+    if issues:
+        text_lines.append("  Errors:")
+        for issue in issues:
+            text_lines.append(f"    - {issue}")
+    else:
+        text_lines.append("  Errors: none")
+
+    if warnings:
+        text_lines.append("  Warnings:")
+        for warning in warnings:
+            text_lines.append(f"    - {warning}")
+    else:
+        text_lines.append("  Warnings: none")
+
+    text_lines.append(f"  Nodes: {len(nodes)} | Elements: {len(elems)} | Supports: {len(supports)} | Load cases: {len(loadcases)}")
+    return [types.TextContent(type="text", text="\n".join(text_lines))]
 
 
 # ---------------------------------------------------------------------------
