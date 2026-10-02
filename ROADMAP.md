@@ -99,14 +99,11 @@ generation for spans), composite & angle sections, distributed beam loads, struc
 - Add transaction support
 - Create model operations
 
-> **架构说明**: Phase 2 的功能没有拆成独立模块文件 (units.py/model.py/materials.py/
-> sections.py/loads.py)，而是**统一实现在 `server.py` 的工具函数里**，底层走
-> `connection.py` 发 MIDAS REST 请求。下面按"功能是否真正可用"勾选；模块化重构留待后续。
 
 ### Deliverables
 
 #### 2.1 Unit Management
-- [~] Unit setting via `unit_set` tool (PUT /db/UNIT) — Pint 转换库未引入
+- [~] Unit setting via `unit_set` tool (PUT /db/UNIT) — Pint 
 - [x] Define standard unit systems (SI m/kN, US ft/kip)
 - [ ] Create conversion functions (Pint)
 - [ ] Add unit validation
